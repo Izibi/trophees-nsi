@@ -62,7 +62,8 @@ class ProjectsExportBuilder
     /**
      * Base query: all contest projects for admins, otherwise the union of the
      * territory / prize views the user is scoped to (mirrors the access rules
-     * of the legacy /projects_export link, without any phase gating).
+     * of the legacy /projects_export link). The only phase dependency is the
+     * set of exported project statuses — see allowedStatuses().
      *
      * @param string|null $laureateFilter
      * @return \Illuminate\Database\Eloquent\Builder|null
@@ -132,8 +133,25 @@ class ProjectsExportBuilder
     }
 
     /**
+     * Project statuses included for a scope view, depending on the contest
+     * phase: while the projects can still be written (open, completion,
+     * instruction) every work-in-progress status is exported, otherwise only
+     * the final `validated` ones.
+     *
+     * @return string[]
+     */
+    private function allowedStatuses()
+    {
+        if (in_array($this->contest->status, ['open', 'completion', 'instruction'], true)) {
+            return ['draft', 'completed', 'finalized', 'validated'];
+        }
+        return ['validated'];
+    }
+
+    /**
      * Query for one scope view. Mirrors the legacy export behaviour for
-     * non-admins: only `validated` projects, excluding the user's own projects.
+     * non-admins: projects whose status is allowed for the current phase,
+     * excluding the user's own projects.
      *
      * @param array $view
      * @return \Illuminate\Database\Eloquent\Builder
@@ -156,7 +174,7 @@ class ProjectsExportBuilder
                 ->where('awards.region_id', '!=', 0);
         }
 
-        $q->where('projects.status', '=', 'validated')
+        $q->whereIn('projects.status', $this->allowedStatuses())
             ->where('projects.user_id', '!=', $this->user->id);
 
         return $q;
